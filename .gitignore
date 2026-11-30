@@ -2,6 +2,7 @@
 
 # dependencies
 node_modules/
+backend/node_modules/
 
 # Expo
 .expo/
@@ -30,8 +31,12 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# Variables de entorno privadas
+.env
+.env.*
+
+# Permitir archivos de ejemplo sin credenciales reales
+!.env.example
 
 # typescript
 *.tsbuildinfo
@@ -41,3 +46,9 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Configuración privada del backend
+backend/.env
+
+# Dependencias del servidor
+backend/node_modules/
