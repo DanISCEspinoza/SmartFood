@@ -1,78 +1,54 @@
 import { useEffect, useState } from 'react';
-
+import { Alert } from 'react-native';
 import type { Producto } from '../models/Producto';
-import { obtenerProductos } from '../services/ProductoService';
+import { obtenerProductosConOrigen } from '../services/ProductoService';
 
 export function useProductosViewModel() {
-
-  // Lista de productos
   const [productos, setProductos] = useState<Producto[]>([]);
-
-  // Estado de carga
   const [cargando, setCargando] = useState(true);
-
-  // Mensaje de error
   const [error, setError] = useState('');
-
-  // Permite solicitar nuevamente los productos
   const [intento, setIntento] = useState(0);
+  const [origenCatalogo, setOrigenCatalogo] = useState<'servidor' | 'cache' | null>(null);
+  const [fechaCache, setFechaCache] = useState<string | null>(null);
 
   useEffect(() => {
-
     let activo = true;
-
     const consultarProductos = async () => {
-
       try {
-
-        // Solicitamos los productos al backend
-        const resultado = await obtenerProductos();
-
-        if (activo) {
-          setProductos(resultado);
-          setError('');
-        }
-
-      } catch (error) {
-
-        console.error('Error al cargar productos:', error);
-
-        if (activo) {
-          setError(
-            'No fue posible cargar los productos de la cafetería.'
+        const resultado = await obtenerProductosConOrigen();
+        if (!activo) return;
+        setProductos(resultado.productos);
+        setOrigenCatalogo(resultado.origen);
+        setFechaCache(resultado.guardadoEn);
+        setError('');
+        if (resultado.origen === 'cache') {
+          // Aviso visible sin tener que reescribir la pantalla actual de productos.
+          Alert.alert(
+            'Catálogo guardado',
+            'Sin conexión con SmartFood. Puedes preparar tu carrito, pero precios y disponibilidad se confirmarán al sincronizar.'
           );
         }
-
+      } catch (e) {
+        if (!activo) return;
+        setError('No fue posible cargar el catálogo. Conéctate una vez para guardarlo.');
+        setProductos([]);
+        setOrigenCatalogo(null);
+        setFechaCache(null);
       } finally {
-
-        if (activo) {
-          setCargando(false);
-        }
+        if (activo) setCargando(false);
       }
     };
-
-    consultarProductos();
-
-    return () => {
-      activo = false;
-    };
-
+    void consultarProductos();
+    return () => { activo = false; };
   }, [intento]);
 
-  // Función para reintentar la consulta
   const cargarProductos = () => {
-
     setCargando(true);
     setError('');
-
-    // Provocamos una nueva consulta
     setIntento(valor => valor + 1);
   };
 
   return {
-    productos,
-    cargando,
-    error,
-    cargarProductos
+    productos, cargando, error, cargarProductos, origenCatalogo, fechaCache
   };
 }

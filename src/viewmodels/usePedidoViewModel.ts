@@ -1,78 +1,78 @@
 import { useRef, useState } from 'react';
 import { Alert } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { router } from 'expo-router';
 
 import { useCarrito } from '../context/CarritoContext';
 import { registrarPedidoApi } from '../services/PedidoService';
+import { guardarPedidoOffline } from '../services/PedidosOfflineService';
 
 export function usePedidoViewModel() {
-
-  const { items, vaciarCarrito } = useCarrito();
-
+  const { items, vaciarCarrito, carritoListo } = useCarrito();
   const [confirmando, setConfirmando] = useState(false);
-
-  // Evita peticiones simultáneas desde este botón
   const enProceso = useRef(false);
 
   const confirmarPedido = async () => {
-
     if (enProceso.current) return;
-
-    // Comprobamos que existan productos
-    if (items.length === 0) {
-
-      Alert.alert(
-        'Carrito vacío',
-        'Agrega al menos un producto.'
-      );
-
+    if (!carritoListo) {
+      Alert.alert('Cargando carrito', 'Espera a que se recuperen tus productos guardados.');
       return;
     }
-
+    if (items.length === 0) {
+      Alert.alert('Carrito vacío', 'Agrega al menos un producto.');
+      return;
+    }
     enProceso.current = true;
     setConfirmando(true);
+    const snapshot = items.map(item => ({ ...item, producto: { ...item.producto } }));
+
+    const guardarLocal = async () => {
+      try {
+        await guardarPedidoOffline(snapshot);
+        vaciarCarrito();
+        Alert.alert('Pedido guardado', 'Todavía NO está registrado en cafetería ni pagado. Sincronízalo cuando vuelva la conexión.');
+        router.replace('/pedidosPendientes');
+      } catch (error) {
+        Alert.alert('No se pudo guardar', error instanceof Error ? error.message : 'Error inesperado.');
+      }
+    };
 
     try {
+      const red = await NetInfo.fetch();
+      if (red.isConnected === false || red.isInternetReachable === false) {
+        await guardarLocal();
+        return;
+      }
 
-      // Solicitamos registrar el pedido en MySQL
-      const pedido = await registrarPedidoApi(items);
-
-      // Vaciamos el carrito solamente si el
-      // servidor confirmó el registro
+      const pedido = await registrarPedidoApi(snapshot);
       vaciarCarrito();
-
-      // Mostramos el comprobante
       router.replace({
-        pathname: '/pedidoConfirmado',
+        pathname: '/pago',
         params: {
+          idPedido: String(pedido.idPedido),
           folio: pedido.folio,
-          total: pedido.total.toFixed(2),
-          estado: pedido.estado
+          total: Number(pedido.total).toFixed(2)
         }
       });
-
     } catch (error) {
-
-      console.error('Error al registrar pedido:', error);
-
-      const mensaje = error instanceof Error
-        ? error.message
-        : 'No fue posible registrar el pedido.';
-
-      Alert.alert(
-        'Error al confirmar pedido',
-        mensaje
-      );
-
+      const mensaje = error instanceof Error ? error.message : 'No fue posible registrar el pedido.';
+      // Si hubo un intento de POST cuya respuesta se perdió, el servicio
+      // offline REUTILIZA la misma clave legada: no genera una segunda orden.
+      if (/conect|red|network|fetch|revisa tu conexión/i.test(mensaje)) {
+        Alert.alert('Sin conexión con SmartFood',
+          `${mensaje}\n\n¿Deseas conservar este carrito para sincronizarlo después?`,
+          [
+            { text: 'Conservar carrito', style: 'cancel' },
+            { text: 'Guardar sin enviar', onPress: () => { void guardarLocal(); } }
+          ]);
+      } else {
+        Alert.alert('Error al confirmar pedido', mensaje);
+      }
     } finally {
-
       enProceso.current = false;
       setConfirmando(false);
     }
   };
 
-  return {
-    confirmando,
-    confirmarPedido
-  };
+  return { confirmando, confirmarPedido };
 }
